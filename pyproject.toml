@@ -7,7 +7,7 @@ name = "frameroute"
 version = "0.1.0"
 description = "Budget-constrained frame selection for video AI pipelines — sample in change, not in time."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Hariharan" }]
 keywords = [

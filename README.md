@@ -7,7 +7,7 @@
 Budget-constrained frame selection for video AI pipelines: a cheap CPU change detector decides which frames are worth an expensive model call.
 
 [![Tests](https://github.com/Hariharan-1828/frameroute/actions/workflows/tests.yml/badge.svg)](https://github.com/Hariharan-1828/frameroute/actions/workflows/tests.yml)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Core deps: numpy + opencv](https://img.shields.io/badge/core%20deps-numpy%20%2B%20opencv-5b8cff)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
