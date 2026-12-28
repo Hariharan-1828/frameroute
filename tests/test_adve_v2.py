@@ -245,9 +245,14 @@ class TestCameraMotionCompensation:
 
         assert H is not None
         assert H.shape == (3, 3)
-        # H[0, 2] ≈ 10 (x-shift), H[1, 2] ≈ 5 (y-shift)
-        assert abs(H[0, 2] - 10) < 2.0
-        assert abs(H[1, 2] - 5) < 2.0
+        # Check what H does to points, not one matrix entry: a full homography
+        # can trade a little scale/perspective against H[0, 2], and how it
+        # splits that varies between OpenCV builds. Every point must move by
+        # the simulated (10, 5) shift.
+        probe = np.float32([[160, 120], [480, 120], [320, 240], [160, 360], [480, 360]]).reshape(-1, 1, 2)
+        moved = cv2.perspectiveTransform(probe, H) - probe
+        assert np.all(np.abs(moved[:, 0, 0] - 10) < 2.0), moved[:, 0]
+        assert np.all(np.abs(moved[:, 0, 1] - 5) < 2.0), moved[:, 0]
 
 
 if __name__ == "__main__":
