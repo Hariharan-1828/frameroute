@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://hariharan-1828.github.io/frameroute/sitemap.xml

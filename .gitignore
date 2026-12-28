@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+
+# Model weights, indexes and media (download or supply your own)
+*.pt
+*.faiss
+*.faiss.bak
+*.mp4
+*.webm
+*.mov
+*.avi
+
+# Local state
+*.log
+*.db
+.env
+.gradio/
+outputs/
+scratch/

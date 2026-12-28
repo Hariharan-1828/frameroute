@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>frameroute</title>
+<meta name="description" content="Stop paying your vision model to look at the same frame twice. Route in change, not in time — 3–4× fewer calls, 67–74% off the per-call bill.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="canonical" href="https://hariharan-1828.github.io/frameroute/">
+<meta property="og:url" content="https://hariharan-1828.github.io/frameroute/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="frameroute — stop paying to look at the same frame twice">
+<meta property="og:description" content="An hour of video at 1 fps is 3,600 vision-model calls, and most frames are identical. Route in change, not in time: 3–4× fewer calls, 67–74% lower spend.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="frameroute — the video cost layer">
+<meta name="twitter:description" content="3–4× fewer vision-model calls at equal retrieval. Measured against ground truth, with the failed results published too.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%230c0a20'/><rect x='18' y='30' width='26' height='40' rx='4' fill='%23a78bfa'/><rect x='56' y='30' width='26' height='40' rx='4' fill='%23323b46'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* ── cinematic dark, committed ──────────────────────────────────────────
+   This page is deliberately single-theme: a lit corridor of frames only
+   reads against black. The evidence page stays theme-aware. */
+:root{
+  --bg:#0c0a20; --bg-2:#100d28; --panel:#151136; --panel-2:#1b1650;
+  --ink:#f5f3ff; --ink-2:#bcb6dd; --muted:#7e78a3;
+  --line:rgba(183,165,255,.14); --line-2:rgba(183,165,255,.28);
+  --lav:#b7a5ff; --lav-hot:#ddd2ff; --lav-dim:#574a8f;
+  --save:#5eead4; --bad:#f08a7d;
+  --glow:0 0 0 1px rgba(167,139,250,.40), 0 8px 44px rgba(124,93,250,.28);
+  --shadow:0 2px 6px rgba(4,2,16,.55), 0 24px 70px rgba(4,2,16,.6);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:Inter,system-ui,-apple-system,sans-serif;font-size:16px;line-height:1.6;
+  -webkit-font-smoothing:antialiased;overflow-x:hidden}
+/* faint blueprint grid lives inside .bgfall (below) — it must paint above the
+   opaque base colour, so a separate behind-everything layer can never work. */
+.wrap{max-width:1080px;margin:0 auto;padding-inline:24px}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:800;
+  letter-spacing:-.04em;line-height:1.02;margin:0;text-wrap:balance}
+p{margin:0 0 14px;color:var(--ink-2)}
+p strong{color:var(--ink);font-weight:600}
+a{color:var(--lav)}
+.eyebrow{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.22em;
+  text-transform:uppercase;color:var(--save);font-weight:500}
+.badge{display:inline-flex;align-items:center;gap:9px;background:#efeaff;color:#17122e;
+  font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.14em;
+  text-transform:uppercase;font-weight:600;padding:10px 20px;border-radius:999px;
+  margin-bottom:26px;box-shadow:0 8px 30px rgba(124,93,250,.35)}
+.badge .dot{width:7px;height:7px;border-radius:50%;background:#6a4fd3;flex:none}
+
+/* ── loader ─────────────────────────────────────────────────────────── */
+#loader{position:fixed;inset:0;z-index:200;background:var(--bg);display:grid;place-items:center;
+  transition:opacity .7s ease .1s, visibility .7s}
+#loader.done{opacity:0;visibility:hidden}
+#loader .lw{text-align:center}
+#loader .lb{width:180px;height:2px;background:var(--line);margin:18px auto 0;overflow:hidden;border-radius:2px}
+#loader .lb i{display:block;height:100%;width:0;background:var(--lav);animation:fill 1.25s cubic-bezier(.4,0,.2,1) forwards}
+@keyframes fill{to{width:100%}}
+#loader .lt{font-family:"Space Grotesk",sans-serif;font-weight:800;font-size:22px;letter-spacing:-.03em}
+#loader .ls{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.2em;
+  text-transform:uppercase;color:var(--muted);margin-top:10px}
+
+/* ── webgl canvas ───────────────────────────────────────────────────── */
+#gl{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block;pointer-events:none}
+/* Fallback when WebGL or the module is unavailable — the page still works. */
+.no-gl #gl{display:none}
+.bgfall{position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    repeating-linear-gradient(0deg, rgba(183,165,255,.07) 0 1px, transparent 1px 76px),
+    repeating-linear-gradient(90deg, rgba(183,165,255,.07) 0 1px, transparent 1px 76px),
+    radial-gradient(1100px 620px at 68% 12%, rgba(124,93,250,.20), transparent 62%),
+    radial-gradient(900px 560px at 14% 82%, rgba(94,234,212,.08), transparent 66%),
+    radial-gradient(1200px 520px at 50% 108%, rgba(124,93,250,.28), transparent 65%),
+    var(--bg);
+  -webkit-mask-image:radial-gradient(ellipse 120% 90% at 50% 10%, black 30%, transparent 100%);
+  mask-image:radial-gradient(ellipse 120% 90% at 50% 10%, black 30%, transparent 100%)}
+.gl-ready .bgfall{opacity:.55;transition:opacity 1.2s ease}
+
+/* ── nav ────────────────────────────────────────────────────────────── */
+nav{position:fixed;top:14px;left:0;right:0;z-index:60;display:flex;justify-content:center;
+  padding-inline:16px;pointer-events:none}
+nav .inner{pointer-events:auto;width:min(880px,100%);margin:0;padding:10px 12px 10px 22px;
+  display:flex;align-items:center;gap:26px;border-radius:999px;
+  background:rgba(16,13,40,.72);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border:1px solid rgba(183,165,255,.18);box-shadow:0 12px 44px rgba(4,2,16,.5)}
+.brand{font-family:"Space Grotesk",sans-serif;font-weight:800;font-size:17px;letter-spacing:-.03em;
+  color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:9px}
+.brand .dot{width:9px;height:9px;border-radius:2px;background:var(--lav);box-shadow:var(--glow)}
+nav .links{display:flex;gap:22px;margin-left:auto;font-size:14px;align-items:center}
+nav .links a{color:var(--ink-2);text-decoration:none}
+nav .links a:hover{color:var(--ink)}
+nav .links a.mini{border:1px solid var(--line-2);border-radius:999px;padding:7px 15px;color:var(--ink);background:rgba(239,234,255,.06)}
+@media (max-width:860px){nav .links a:not(.mini){display:none}}
+
+/* ── buttons ────────────────────────────────────────────────────────── */
+.btn{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:15px;
+  padding:13px 24px;border-radius:999px;text-decoration:none;border:1px solid transparent;
+  transition:transform .15s ease, box-shadow .2s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn.p{background:#efeaff;color:#17122e;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 10px 38px rgba(124,93,250,.38)}
+.btn.p:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 14px 48px rgba(124,93,250,.55)}
+.btn.g{border-color:var(--line-2);color:var(--ink);background:rgba(23,19,64,.6);backdrop-filter:blur(8px)}
+.btn:focus-visible{outline:2px solid var(--lav);outline-offset:3px}
+
+/* ── the scroll experience ──────────────────────────────────────────────
+   DEFAULT = plain stacked sections, fully readable with no JavaScript, no
+   WebGL and no CDN. The cinematic fixed-overlay treatment is switched on by
+   `.gl-ready`, which scene.js adds only once the scene is actually running.
+   Never make the copy depend on the scene: a blocked CDN must not be able to
+   take the headline with it. */
+#experience{position:relative;z-index:2;padding-block:128px 30px}
+.acts{position:relative;z-index:3}
+.act{position:relative;width:min(1080px,100%);margin:0 auto 76px;padding-inline:24px}
+.act.mid{text-align:center}
+
+.gl-ready #experience{height:560vh;padding:0}
+.gl-ready .acts{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none}
+.gl-ready .act{position:absolute;width:min(1080px,100% - 48px);margin:0;opacity:0;
+  will-change:opacity,transform}
+/* A soft well behind each caption, so the copy stays readable even when a lit
+   plate drifts directly behind it. */
+.gl-ready .act::before{content:"";position:absolute;inset:-8% -6%;z-index:-1;
+  background:radial-gradient(ellipse at center,rgba(7,8,10,.74) 0%,rgba(7,8,10,.42) 48%,transparent 76%)}
+h1{font-size:clamp(38px,7vw,84px)}
+h1 .lit{background:linear-gradient(180deg,#ffffff 10%,#c9b8ff 90%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{font-size:clamp(16.5px,2vw,20px);color:var(--ink-2);max-width:52ch;margin-top:22px;
+  text-shadow:0 2px 24px rgba(0,0,0,.85)}
+.act.mid .lede{margin-inline:auto}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.act.mid .cta{justify-content:center}
+.trust{margin-top:18px;font-size:13px;color:var(--muted);font-family:"IBM Plex Mono",monospace}
+
+/* the big act numbers */
+.bignum{font-family:"Space Grotesk",sans-serif;font-weight:800;letter-spacing:-.045em;
+  font-size:clamp(64px,14vw,180px);line-height:.88;margin:0}
+.bignum.warn{color:var(--ink)}
+.bignum.good{color:var(--lav);text-shadow:0 0 70px rgba(124,93,250,.45)}
+.actlabel{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.24em;
+  text-transform:uppercase;color:var(--lav);margin-bottom:18px}
+.actsub{font-size:clamp(15.5px,1.8vw,19px);color:var(--ink-2);max-width:46ch;margin:20px auto 0;
+  text-shadow:0 2px 24px rgba(0,0,0,.85)}
+
+.scrollcue{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);z-index:4;
+  font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--muted);display:none;flex-direction:column;align-items:center;gap:9px;pointer-events:none;
+  transition:opacity .4s ease}
+.gl-ready .scrollcue{display:flex}
+.scrollcue::after{content:"";width:1px;height:34px;
+  background:linear-gradient(var(--lav),transparent);animation:cue 1.9s ease-in-out infinite}
+@keyframes cue{0%,100%{opacity:.25;transform:scaleY(.55)}50%{opacity:1;transform:scaleY(1)}}
+
+/* live budget control, inside the final act */
+.ctrl{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:30px auto 0;max-width:620px;
+  background:rgba(21,17,54,.82);backdrop-filter:blur(14px);
+  border:1px solid var(--line-2);border-radius:13px;padding:16px 20px}
+.ctrl label{font-size:13px;color:var(--ink-2);font-weight:500;white-space:nowrap}
+.ctrl input[type=range]{flex:1;min-width:150px;accent-color:var(--lav);cursor:pointer}
+.ctrl .out{font-family:"IBM Plex Mono",monospace;font-size:13.5px;color:var(--ink);white-space:nowrap}
+.ctrl .out b{color:var(--lav)} .ctrl .out i{font-style:normal;color:var(--save)}
+.meters{display:flex;gap:26px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+.meter{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--muted);letter-spacing:.06em}
+.meter b{display:block;font-family:"Space Grotesk",sans-serif;font-weight:800;letter-spacing:-.03em;
+  font-size:30px;color:var(--ink);line-height:1.1}
+.meter.win b{color:var(--save)}
+
+/* ── content ────────────────────────────────────────────────────────── */
+.content{position:relative;z-index:5;
+  background:
+    repeating-linear-gradient(0deg, rgba(183,165,255,.04) 0 1px, transparent 1px 76px),
+    repeating-linear-gradient(90deg, rgba(183,165,255,.04) 0 1px, transparent 1px 76px),
+    var(--bg);
+  box-shadow:0 -40px 120px 40px rgba(12,10,32,.98)}
+.content::before{content:"";display:block;height:1px;
+  background:linear-gradient(90deg,transparent,var(--lav-dim),transparent)}
+section{padding-block:66px;border-top:1px solid var(--line)}
+section:first-child{border-top:none}
+h2{font-size:clamp(28px,4.4vw,46px)}
+h2+.sub{font-size:17px;color:var(--ink-2);max-width:60ch;margin-top:16px}
+h3{font-size:18px;font-weight:700;letter-spacing:-.02em}
+
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:38px}
+@media (max-width:860px){.cards{grid-template-columns:1fr}}
+/* Grid items default to min-width:auto, so one unbreakable line inside a <pre>
+   (a long curl URL) drags its whole track wider than the viewport and makes the
+   page scroll sideways. Letting them shrink below min-content is the fix. */
+.card,.surf,.tier,.bstep{min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:26px;
+  box-shadow:var(--shadow);position:relative;overflow:hidden}
+.card .num{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--lav);
+  letter-spacing:.14em;font-weight:500}
+.card h3{margin:12px 0 9px}
+.card p{font-size:14.5px;margin:0}
+
+.surfaces{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;margin-top:38px}
+@media (max-width:820px){.surfaces{grid-template-columns:1fr}}
+.surf{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px}
+.surf .ico{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;
+  background:rgba(124,93,250,.14);border:1px solid var(--lav-dim);font-size:18px;margin-bottom:14px}
+.surf h3{margin-bottom:8px}
+.surf p{font-size:14px;margin:0 0 12px}
+pre{position:relative;background:var(--bg-2);border:1px solid var(--line);border-radius:16px;
+  padding:40px 16px 16px;overflow-x:auto;max-width:100%;font-family:"IBM Plex Mono",monospace;
+  font-size:12.5px;line-height:1.65;color:var(--ink);margin:0}
+pre::before{content:"";position:absolute;top:14px;left:18px;width:46px;height:12px;
+  background:
+    radial-gradient(circle 5px at 6px 6px, #4a4468 96%, transparent 100%),
+    radial-gradient(circle 5px at 23px 6px, #4a4468 96%, transparent 100%),
+    radial-gradient(circle 5px at 40px 6px, #4a4468 96%, transparent 100%);
+  background-repeat:no-repeat}
+pre .c{color:var(--muted)} pre .k{color:var(--lav)} pre .s{color:var(--save)}
+
+.tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:40px}
+@media (max-width:980px){.tiers{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:560px){.tiers{grid-template-columns:1fr}}
+.tier{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px;
+  display:flex;flex-direction:column}
+.tier.feature{border-color:var(--lav);box-shadow:var(--glow)}
+.tier .pill{font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--lav);font-weight:600}
+.tier h3{margin:10px 0 4px;font-size:19px}
+.tier .price{font-family:"Space Grotesk",sans-serif;font-weight:800;font-size:34px;
+  letter-spacing:-.03em;margin:14px 0 2px;line-height:1}
+.tier .price small{font-size:13.5px;font-weight:500;color:var(--muted);letter-spacing:0}
+.tier ul{list-style:none;padding:0;margin:16px 0 20px;font-size:13.5px;color:var(--ink-2);flex:1}
+.tier li{padding:6px 0 6px 21px;position:relative}
+.tier li::before{content:"";position:absolute;left:0;top:13px;width:11px;height:2px;
+  background:var(--lav);border-radius:2px}
+.tier .btn{width:100%;justify-content:center;font-size:14px;padding:11px 16px}
+
+.buy{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:38px;counter-reset:b}
+@media (max-width:860px){.buy{grid-template-columns:1fr}}
+.bstep{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px}
+.bstep::before{counter-increment:b;content:counter(b);font-family:"Space Grotesk",sans-serif;
+  font-weight:800;font-size:30px;color:var(--lav);display:block;line-height:1;margin-bottom:12px}
+.bstep h3{font-size:16px;margin-bottom:7px}
+.bstep p{font-size:14px;margin:0}
+
+.tbl{overflow-x:auto;margin-top:30px}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:540px;background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:13px 16px;border-bottom:1px solid var(--line)}
+th{font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--muted);font-weight:600;background:var(--bg-2)}
+td.n,th.n{text-align:right;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+tbody tr:last-child td{border-bottom:none}
+.hi{color:var(--save);font-weight:600}
+
+.honest{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--bad);
+  border-radius:13px;padding:24px 26px;margin-top:30px}
+.honest h3{color:var(--bad);margin-bottom:10px}
+.honest p{font-size:14.5px;margin-bottom:9px}
+
+.final{padding-block:86px}
+.final h2{font-size:clamp(30px,5.4vw,56px)}
+.final-panel{display:flex;align-items:center;justify-content:space-between;gap:36px;
+  text-align:left;border-radius:28px;padding:clamp(32px,5vw,64px);
+  border:1px solid var(--line-2);
+  background:
+    radial-gradient(700px 380px at 85% 15%, rgba(124,93,250,.28), transparent 62%),
+    linear-gradient(180deg,var(--panel-2),var(--panel));}
+.final-copy{max-width:56ch}
+.final-copy .sub{margin:16px 0 0}
+.final-panel .cta{flex:none;display:flex;flex-direction:column;gap:12px;margin-top:0}
+@media (max-width:860px){.final-panel{flex-direction:column;align-items:flex-start}}
+footer{padding-block:34px 72px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+
+/* Reduced motion keeps the default stacked layout — scene.js never adds
+   .gl-ready in that case — so only the decorative animation needs disarming. */
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  #loader .lb i{animation:none;width:100%}
+  .scrollcue::after{animation:none}
+  .btn{transition:none}
+}
+@media (max-width:760px){
+  .gl-ready #experience{height:460vh}
+  .act{padding-inline:20px}
+}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.min.js"}}
+</script>
+</head>
+<body>
+
+<div id="loader" aria-hidden="true">
+  <div class="lw">
+    <div class="lt">frameroute</div>
+    <div class="lb"><i></i></div>
+    <div class="ls">routing frames</div>
+  </div>
+</div>
+
+<div class="bgfall" aria-hidden="true"></div>
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<nav>
+  <div class="inner">
+    <a class="brand" href="#top"><span class="dot"></span>frameroute</a>
+    <div class="links">
+      <a href="#how">How it works</a>
+      <a href="#use">Where it fits</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#proof">Evidence</a>
+      <a href="https://github.com/Hariharan-1828/frameroute" target="_blank" rel="noopener">GitHub</a>
+      <a class="mini" href="evidence.html">Full results</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ══ the scroll experience ══════════════════════════════════════════ -->
+<div id="experience" aria-label="Introduction">
+  <div class="acts">
+
+    <div class="act mid" data-act="0,0.26" id="top">
+      <div class="badge"><span class="dot"></span>Open source · MIT · CPU-only</div>
+      <h1>Stop paying to look at the <span class="lit">same frame</span> twice.</h1>
+      <p class="lede">An hour of video at 1&nbsp;fps is 3,600 calls to your vision model — and most of those frames are identical to the one before. frameroute sends only the frames that carry new information. Same answers. A fraction of the bill.</p>
+      <div class="cta">
+        <a class="btn p" href="https://github.com/Hariharan-1828/frameroute/issues/new?title=Frame%20Budget%20Audit%20request">Get a free Frame Budget Audit →</a>
+        <a class="btn g" href="#proof">See the measurements</a>
+        <a class="btn g" href="https://github.com/Hariharan-1828/frameroute#quickstart" target="_blank" rel="noopener">Install from GitHub</a>
+      </div>
+      <div class="trust">Open source · MIT License · numpy + opencv core · 67–74% fewer calls than every frame</div>
+    </div>
+
+    <div class="act mid" data-act="0.30,0.52">
+      <div class="actlabel">One hour of video · 1 fps</div>
+      <p class="bignum warn">3,600</p>
+      <p class="actsub">calls to your vision model, for a single hour. At $0.005 a call that is <strong>$18 an hour</strong> — and you pay it again for every hour in the archive.</p>
+    </div>
+
+    <div class="act mid" data-act="0.55,0.76">
+      <div class="actlabel">Step 01 · measure change</div>
+      <h2>Almost none of them are new.</h2>
+      <p class="actsub">A signal costing <strong>1–2&nbsp;ms per frame on CPU</strong> scores appearance, structure and motion with camera movement cancelled out. A held slide scores zero however long it stays up. What you see lighting up is that signal, running now.</p>
+    </div>
+
+    <div class="act mid" data-act="0.79,1.05">
+      <div class="actlabel">Step 02 · spend the budget</div>
+      <h2>Route in change, not in time.</h2>
+      <p class="actsub">The cumulative-change curve is cut into equal-area segments and one call is spent per segment. The frames below are picked by that exact rule — drag the budget and watch it re-route.</p>
+      <div class="ctrl">
+        <label for="budget">Frame budget</label>
+        <input type="range" id="budget" min="2" max="8" step="1" value="4" aria-label="Keep one frame in every N">
+        <div class="out">keep <b id="ratio">1 in 4</b> · <i id="cut">75% fewer calls</i></div>
+      </div>
+      <div class="meters">
+        <div class="meter">calls per hour<b id="liveCalls">900</b></div>
+        <div class="meter win">saved per hour<b id="liveSaved">$13.50</b></div>
+      </div>
+    </div>
+
+  </div>
+  <div class="scrollcue" aria-hidden="true">scroll</div>
+</div>
+
+<!-- ══ content ════════════════════════════════════════════════════════ -->
+<main class="content">
+<div class="wrap">
+
+<section id="how">
+  <div class="eyebrow">How it works</div>
+  <h2>Three steps. No model in the hot path.</h2>
+  <p class="sub">The decision about which frames matter is made by a signal that costs <strong>1–2&nbsp;ms per frame on CPU</strong> — cheaper than the call it avoids. That was the whole point: an earlier version ran a detector costing 120&nbsp;ms to skip a 5&nbsp;ms encode, and lost.</p>
+  <div class="cards">
+    <div class="card">
+      <div class="num">STEP 01</div>
+      <h3>Measure change</h3>
+      <p>A cheap signal runs over a 160×90 downscale — appearance, structure and motion with camera movement cancelled out. A panning camera moves every pixel while nothing happens; that gets filtered.</p>
+    </div>
+    <div class="card">
+      <div class="num">STEP 02</div>
+      <h3>Spend the budget</h3>
+      <p>The cumulative-change curve is cut into equal-area segments and one call is spent per segment. Static stretches collapse to a single call; busy stretches earn more. A hard trigger guarantees a sudden cut is never averaged away.</p>
+    </div>
+    <div class="card">
+      <div class="num">STEP 03</div>
+      <h3>Call your model</h3>
+      <p>You get frame indices. Send them to GPT-4o, Gemini, Claude, CLIP — whatever you already use. We never touch your model, your prompts or your keys.</p>
+    </div>
+  </div>
+</section>
+
+<section id="use">
+  <div class="eyebrow">Where it fits</div>
+  <h2>Drops in front of whatever you already run.</h2>
+  <p class="sub">frameroute sits between your video and your model. Nothing downstream changes — same model, same prompts, same output schema, fewer calls.</p>
+
+  <div class="surfaces">
+    <div class="surf">
+      <div class="ico">🐍</div>
+      <h3>Python SDK</h3>
+      <p>Three lines in front of your existing loop. The most common integration.</p>
+<pre><span class="c"># before: you embedded every frame</span>
+<span class="k">from</span> frameroute <span class="k">import</span> FrameRouter, analyze_video
+
+track = analyze_video(<span class="s">"lecture.mp4"</span>)
+<span class="k">for</span> pick <span class="k">in</span> FrameRouter().select(track, budget_per_hour=<span class="s">240</span>).picks:
+    answer = your_vlm(frame_at(pick.idx))   <span class="c"># your model, untouched</span></pre>
+    </div>
+
+    <div class="surf">
+      <div class="ico">🌐</div>
+      <h3>REST API</h3>
+      <p>Any language. Post a video URL, get back the frames worth spending on.</p>
+<pre>curl -X POST https://api.frameroute.dev/v1/route \
+  -H <span class="s">"Authorization: Bearer $FR_KEY"</span> \
+  -d <span class="s">'{"url":"https://...lecture.mp4","budget_per_hour":240}'</span>
+
+<span class="c"># → {"picks":[0,143,512,...], "calls_saved":3421}</span></pre>
+    </div>
+
+    <div class="surf">
+      <div class="ico">⌨️</div>
+      <h3>CLI / batch</h3>
+      <p>For archives and offline pipelines. Also prices a policy before you spend anything.</p>
+<pre>pip install git+https://github.com/Hariharan-1828/frameroute
+
+frameroute cost lecture.mp4 --usd-per-call <span class="s">0.005</span>
+frameroute route lecture.mp4 --budget-per-hour <span class="s">240</span></pre>
+    </div>
+
+    <div class="surf">
+      <div class="ico">🧩</div>
+      <h3>Pipeline &amp; framework plug-in</h3>
+      <p>Replace the uniform-sampling frame loader in a RAG stack. Same interface, fewer calls downstream.</p>
+<pre><span class="c"># swap the sampler in your video loader</span>
+loader = VideoLoader(sampler=FrameRouteSampler(budget_per_hour=<span class="s">240</span>))
+index  = build_index(loader.load(<span class="s">"lecture.mp4"</span>))</pre>
+    </div>
+
+    <div class="surf">
+      <div class="ico">🔒</div>
+      <h3>Self-hosted</h3>
+      <p>Your footage never leaves your network. The router is MIT-licensed and runs on CPU — no GPU required to decide.</p>
+<pre>docker run -v /media:/media frameroute/router \
+  route /media/lecture.mp4 --budget-per-hour <span class="s">240</span></pre>
+    </div>
+
+    <div class="surf">
+      <div class="ico">📊</div>
+      <h3>Frame Budget Audit</h3>
+      <p>Not sure what budget is safe? Send one hour of video and we measure it on <em>your</em> footage — scored against your own slides and speech, not our benchmark.</p>
+<pre><span class="c"># what you get back</span>
+safe budget   : <span class="s">1 in 4</span> frames
+retrieval     : held at full-compute quality
+saving        : <span class="s">$14.70</span> per hour of video</pre>
+    </div>
+  </div>
+</section>
+
+<section id="pricing">
+  <div class="eyebrow">Pricing</div>
+  <h2>Priced against what you save.</h2>
+  <p class="sub">If we cut a $18/hour workload to $3.30, taking $3 of the $14.70 saved leaves you the rest. The router itself is free forever — you only pay if you want us to run it.</p>
+
+  <div class="tiers">
+    <div class="tier">
+      <div class="pill">Open source</div>
+      <h3>Router</h3>
+      <div class="price">$0<small> / forever</small></div>
+      <ul>
+        <li>MIT licensed, self-hosted</li>
+        <li>Python SDK + CLI</li>
+        <li>Unlimited video</li>
+        <li>CPU only — no GPU needed</li>
+        <li>Community support</li>
+      </ul>
+      <a class="btn g" href="#buy">Install frameroute</a>
+    </div>
+
+    <div class="tier feature">
+      <div class="pill">Private beta</div>
+      <h3>Hosted API</h3>
+      <div class="price">$3<small> / video-hour</small></div>
+      <ul>
+        <li><strong>Not launched yet</strong> — join the waitlist</li>
+        <li>Hosted routing — no infra</li>
+        <li>REST + SDK</li>
+        <li>Usage and savings reporting</li>
+        <li>Planned pricing, not yet billable</li>
+      </ul>
+      <a class="btn p" href="https://github.com/Hariharan-1828/frameroute/issues/new?title=frameroute%20API%20waitlist">Join the waitlist</a>
+    </div>
+
+    <div class="tier">
+      <div class="pill">Volume</div>
+      <h3>Scale</h3>
+      <div class="price">$2<small> / video-hour</small></div>
+      <ul>
+        <li>From 5,000 hours / month</li>
+        <li>Multimodal index included</li>
+        <li>Priority queue + SLA</li>
+        <li>Private deployment option</li>
+        <li>Invoiced monthly</li>
+      </ul>
+      <a class="btn g" href="#buy">Talk to us</a>
+    </div>
+
+    <div class="tier">
+      <div class="pill">On-prem</div>
+      <h3>Enterprise</h3>
+      <div class="price">Custom</div>
+      <ul>
+        <li>Runs inside your VPC</li>
+        <li>Footage never leaves your network</li>
+        <li>Annual licence + support</li>
+        <li>Security review welcome</li>
+        <li>Engineering onboarding</li>
+      </ul>
+      <a class="btn g" href="#buy">Contact sales</a>
+    </div>
+  </div>
+  <p style="margin-top:24px;font-size:14px;color:var(--muted)">A “video-hour” is one hour of source footage analysed, regardless of how many frames you end up sending. You keep paying your own model provider directly — we never mark up your inference.</p>
+</section>
+
+<section id="buy">
+  <div class="eyebrow">Getting started</div>
+  <h2>Start with the audit. The API is next.</h2>
+  <div class="honest" style="border-left-color:var(--lav);margin-top:22px">
+    <h3 style="color:var(--lav)">Where the product actually is today</h3>
+    <p><strong>Available now:</strong> the open-source router (<span class="mono">pip install git+https://github.com/Hariharan-1828/frameroute</span>), the CLI, and the free Frame Budget Audit — we run it on your footage and send you the number.</p>
+    <p style="margin-bottom:0"><strong>Not built yet:</strong> the hosted API, dashboards and self-serve keys shown below. That is the planned shape of the product, and the snippets are illustrative. Join the waitlist and you'll be among the first to get a key — we would rather tell you that than take a signup for something that doesn't exist.</p>
+  </div>
+  <div class="buy">
+    <div class="bstep">
+      <h3>Create a key</h3>
+      <p>Sign up and generate an API key from the dashboard. The first 10 video-hours are free — no card required to start.</p>
+    </div>
+    <div class="bstep">
+      <h3>Point it at a video</h3>
+      <p>Install the SDK or call the REST endpoint with a video URL and a budget. You get back the frame indices worth spending on.</p>
+    </div>
+    <div class="bstep">
+      <h3>Call your own model</h3>
+      <p>Send those frames to whatever you already use. Usage and savings appear on your dashboard; you're billed monthly for what you actually processed.</p>
+    </div>
+  </div>
+<pre style="margin-top:26px">export FR_KEY=<span class="s">"fr_live_..."</span>
+
+<span class="k">from</span> frameroute <span class="k">import</span> Client
+picks = Client(api_key=os.environ[<span class="s">"FR_KEY"</span>]).route(
+    <span class="s">"lecture.mp4"</span>, budget_per_hour=<span class="s">240</span>
+)
+<span class="c"># picks.calls_saved → 3,421   picks.usd_saved → $17.10</span></pre>
+</section>
+
+<section id="proof">
+  <div class="eyebrow">Evidence</div>
+  <h2>Measured against ground truth we didn’t produce.</h2>
+  <p class="sub">Scored on two real lectures against the slides’ own text: for the query “gradient descent”, the relevant frames are the ones whose slides actually say it. No model grading its own homework.</p>
+
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Lecture · arm</th><th class="n">calls</th><th class="n">hit@5</th><th class="n">precision@5</th></tr></thead>
+      <tbody>
+        <tr><td>cities_and_decarbonization — full compute</td><td class="n">400</td><td class="n">0.450</td><td class="n">0.400</td></tr>
+        <tr><td>cities_and_decarbonization — frameroute</td><td class="n">104</td><td class="n hi">0.750</td><td class="n">0.320</td></tr>
+        <tr><td>deep_learning — full compute</td><td class="n">400</td><td class="n">0.450</td><td class="n">0.450</td></tr>
+        <tr><td>deep_learning — frameroute</td><td class="n">131</td><td class="n hi">0.650</td><td class="n">0.430</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="margin-top:18px">At <strong>67–74% fewer calls</strong>, retrieval was <em>better</em> than sending every frame — because a sparse index spreads its results across the timeline instead of clustering on five near-identical frames from one moment.</p>
+
+  <div class="honest">
+    <h3>What we don’t claim</h3>
+    <p><strong>Our selection algorithm did not beat plain uniform sampling.</strong> At identical call counts it won one lecture by 25% and lost the other by 13%. The saving comes from <em>sending fewer frames</em> — not from our picker being cleverer than the ten lines you’d write yourself.</p>
+    <p>We also withdrew two earlier quality claims after better measurement contradicted them, and our evidence is two lectures, not a published benchmark. Continuous-motion footage — traffic, crowds, fast sport — is where routing helps least.</p>
+    <p style="margin-bottom:0">We publish this because the number is the product. A figure that collapses under your scrutiny would be worth less than nothing to both of us.</p>
+  </div>
+</section>
+
+<section id="connect">
+  <div class="eyebrow">Working together</div>
+  <h2>How to reach us — and what happens next.</h2>
+  <p class="sub">There is no sales process and no form that disappears into a CRM. You send a video, a person runs the measurement, and you get a number back. Every address below is real and goes straight to us.</p>
+
+  <div class="surfaces" style="margin-top:36px">
+    <div class="surf">
+      <div class="ico">📊</div>
+      <h3>Free Frame Budget Audit</h3>
+      <p>Send one hour of footage — a lecture, a recorded meeting, a screen capture. We measure how few frames you can send and what that saves at your model's pricing. No integration, no signup, no obligation.</p>
+      <a class="btn p" style="font-size:14px;padding:11px 18px" href="https://github.com/Hariharan-1828/frameroute/issues/new?title=Frame%20Budget%20Audit%20request">Email us a video →</a>
+    </div>
+
+    <div class="surf">
+      <div class="ico">🔑</div>
+      <h3>Hosted API — waitlist</h3>
+      <p>Not built yet, and we would rather say so than take a signup for it. Tell us your volume and which model you call, and you will be in the first group to get keys.</p>
+      <a class="btn g" style="font-size:14px;padding:11px 18px" href="https://github.com/Hariharan-1828/frameroute/issues/new?title=frameroute%20API%20waitlist">Join the waitlist</a>
+    </div>
+
+    <div class="surf">
+      <div class="ico">📦</div>
+      <h3>Just use it yourself</h3>
+      <p>The router is MIT licensed and needs no account, no key and no GPU. If you have the engineering time, this is genuinely the cheapest path and we would rather you took it.</p>
+<pre>pip install git+https://github.com/Hariharan-1828/frameroute
+frameroute cost your_video.mp4 --usd-per-call <span class="s">0.005</span></pre>
+    </div>
+
+    <div class="surf">
+      <div class="ico">🏢</div>
+      <h3>Self-hosted &amp; security review</h3>
+      <p>If footage cannot leave your network, the router runs entirely inside it. We are happy to walk through a security review, answer a questionnaire, or sign an NDA before you send anything.</p>
+      <a class="btn g" style="font-size:14px;padding:11px 18px" href="https://github.com/Hariharan-1828/frameroute/issues/new?title=Self-hosted%20%2F%20security%20review">Start a conversation</a>
+    </div>
+  </div>
+
+  <h3 style="margin-top:44px;margin-bottom:6px">What happens after you email</h3>
+  <div class="buy">
+    <div class="bstep">
+      <h3>You send footage</h3>
+      <p>One hour is plenty — a link or an attachment. Tell us which vision model you call and roughly how many video-hours you process a month, so we can price it at your real rate rather than a guess.</p>
+    </div>
+    <div class="bstep">
+      <h3>We measure it</h3>
+      <p>About a GPU hour. We build a full-compute reference, route it at several budgets, and score each against ground truth mined from your own slides and speech — not from our benchmark.</p>
+    </div>
+    <div class="bstep">
+      <h3>You get one page</h3>
+      <p>Your safe frame budget, the retrieval numbers at that budget, the saving per video-hour and per month, and the caveats. Then you decide whether to run it yourself or have us do it.</p>
+    </div>
+  </div>
+  <p style="margin-top:24px;font-size:14.5px;color:var(--muted)">If the measurement says routing will not help your footage — continuous motion, crowded scenes, fast sport — we will tell you that instead of selling you something. It has happened in our own testing and it is in the results.</p>
+</section>
+
+<section class="final">
+  <div class="final-panel">
+    <div class="final-copy">
+      <h2>Find out what your video actually costs.</h2>
+      <p class="sub">Send one hour of footage. We’ll measure your safe frame budget and tell you what it saves — free, and on your data rather than ours.</p>
+    </div>
+    <div class="cta">
+      <a class="btn p" href="https://github.com/Hariharan-1828/frameroute/issues/new?title=Frame%20Budget%20Audit%20request">Request a free audit →</a>
+      <a class="btn g" href="evidence.html">Read the full results</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <strong>frameroute</strong> — sample in change, not in time. Router is MIT licensed.<br>
+  Every figure on this page comes from a run you can reproduce on footage you supply.<br>
+  <a href="https://github.com/Hariharan-1828/frameroute/issues">Open an issue</a> · <a href="evidence.html">Full results and limitations</a> · <a href="engineering.html">Engineering</a> · <a href="https://github.com/Hariharan-1828/frameroute" target="_blank" rel="noopener">GitHub</a> · <a href="https://www.linkedin.com/in/asmitha-m-ashh/" target="_blank" rel="noopener">LinkedIn</a>
+</footer>
+
+</div>
+</main>
+
+<script>
+/* Dismiss the loader on load, and unconditionally after 1.6s so a slow or
+   blocked CDN can never leave a visitor staring at a black screen. */
+(function(){
+  var l = document.getElementById("loader"), done = false;
+  function hide(){ if(done) return; done = true; l.classList.add("done"); }
+  addEventListener("load", function(){ setTimeout(hide, 420); });
+  // `load` may already have fired by the time this runs (cached resources),
+  // in which case the listener above never calls back and the splash sticks.
+  if (document.readyState === "complete") setTimeout(hide, 420);
+  setTimeout(hide, 1600);
+
+  /* Hide the scroll cue once the visitor has started. */
+  var cue = document.querySelector(".scrollcue");
+  addEventListener("scroll", function(){
+    if(cue) cue.style.opacity = scrollY > 160 ? "0" : "1";
+  }, {passive:true});
+})();
+</script>
+<script type="module" src="scene.js"></script>
+<noscript>
+  <style>#loader{display:none}.acts{position:relative;display:block}.act{position:relative;opacity:1;margin-bottom:60px}#experience{height:auto;padding-block:120px 40px}</style>
+</noscript>
+</body>
+</html>
