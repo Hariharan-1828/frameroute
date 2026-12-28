@@ -7,13 +7,14 @@
 Budget-constrained frame selection for video AI pipelines: a cheap CPU change detector decides which frames are worth an expensive model call.
 
 [![Tests](https://github.com/Hariharan-1828/frameroute/actions/workflows/tests.yml/badge.svg)](https://github.com/Hariharan-1828/frameroute/actions/workflows/tests.yml)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![Core deps: numpy + opencv](https://img.shields.io/badge/core%20deps-numpy%20%2B%20opencv-5b8cff)](pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/frameroute?color=5b8cff)](https://pypi.org/project/frameroute/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://github.com/Hariharan-1828/frameroute/blob/main/pyproject.toml)
+[![Core deps: numpy + opencv](https://img.shields.io/badge/core%20deps-numpy%20%2B%20opencv-5b8cff)](https://github.com/Hariharan-1828/frameroute/blob/main/pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/Hariharan-1828/frameroute/blob/main/LICENSE)
 
 [**Website**](https://hariharan-1828.github.io/frameroute/) · [**Evidence**](https://hariharan-1828.github.io/frameroute/evidence.html) · [**Quickstart**](#quickstart) · [**Results**](#measured-results)
 
-![frameroute on a synthetic lecture: 9 model calls for 520 frames, catching every slide change and a 0.5-second pop-up that uniform sampling misses](assets/demo.gif)
+![frameroute on a synthetic lecture: 9 model calls for 520 frames, catching every slide change and a 0.5-second pop-up that uniform sampling misses](https://raw.githubusercontent.com/Hariharan-1828/frameroute/main/assets/demo.gif)
 
 <sub>A real run on a generated slide clip (<code>examples/make_readme_gif.py</code>): 520 frames, 9 calls, every slide change and a 0.5&nbsp;s pop-up caught. Uniform sampling with the same budget (grey ticks) misses the pop-up.</sub>
 
@@ -52,11 +53,11 @@ Your model, prompts and API keys are untouched. frameroute only decides *which* 
 ## Quickstart
 
 ```bash
-pip install "git+https://github.com/Hariharan-1828/frameroute.git"
+pip install frameroute
 
 # optional extras
-pip install "frameroute[search] @ git+https://github.com/Hariharan-1828/frameroute.git"   # CLIP, FAISS, OCR, Whisper
-pip install "frameroute[bench] @ git+https://github.com/Hariharan-1828/frameroute.git"    # evaluation harness
+pip install "frameroute[search]"   # CLIP, FAISS, OCR, Whisper
+pip install "frameroute[bench]"    # evaluation harness
 ```
 
 ### Offline: pick frames from a file
@@ -122,7 +123,7 @@ Tools: `route_video`, `cost_video`, `signals_video`, `audit_video`.
 | Cities & decarbonization | 104 | 0.450 | 0.600 | **0.750** |
 | Deep learning | 131 | 0.450 | **0.750** | 0.650 |
 
-Reproduce: `python -m bench.grounded_eval --video <file> --budget 80 --n-queries 20`. Raw outputs are in [`results/`](results/).
+Reproduce: `python -m bench.grounded_eval --video <file> --budget 80 --n-queries 20`. Raw outputs are in [`results/`](https://github.com/Hariharan-1828/frameroute/tree/main/results).
 
 **What this shows.** Compared with sending every frame, retrieval held or improved while making **67–74% fewer calls**.
 
@@ -178,10 +179,10 @@ pytest -q tests/test_audit.py tests/test_bench_modules.py tests/test_mcp_server.
 
 The search suites (`test_adve_v2.py`, `test_lean_indexer.py`, `test_two_stage_boost.py`) need `pip install -e ".[search]"`.
 
-## Author
+## Authors
 
-**Hariharan** · [GitHub](https://github.com/Hariharan-1828)
+**Asmitha** and **Hariharan** · maintained at [Hariharan-1828/frameroute](https://github.com/Hariharan-1828/frameroute)
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/Hariharan-1828/frameroute/blob/main/LICENSE)

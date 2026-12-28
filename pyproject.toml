@@ -4,12 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "frameroute"
-version = "0.1.0"
+version = "0.1.1"
 description = "Budget-constrained frame selection for video AI pipelines — sample in change, not in time."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "Hariharan" }]
+authors = [
+    { name = "Asmitha" },
+    { name = "Hariharan" },
+]
 keywords = [
     "video", "frame selection", "sampling", "VLM", "CLIP",
     "video RAG", "cost optimization", "change detection",
@@ -59,7 +62,9 @@ frameroute = "frameroute.cli:main"
 frameroute-mcp = "frameroute.mcp_server:main"
 
 [project.urls]
-Homepage = "https://github.com/Hariharan-1828/frameroute"
+Homepage = "https://hariharan-1828.github.io/frameroute/"
+Source = "https://github.com/Hariharan-1828/frameroute"
+Issues = "https://github.com/Hariharan-1828/frameroute/issues"
 
 # Ship the router as the installable package. The `adve` search stack and the
 # `bench` harness are discovered too (so `pip install -e .` exposes them for

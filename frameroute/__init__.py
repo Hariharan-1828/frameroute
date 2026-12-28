@@ -47,7 +47,7 @@ from .cascade import (
     TierSelection, CascadeSelection, CascadeRouter, route_cascade
 )
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "FrameSignals", "SignalTrack", "SignalExtractor", "analyze_video",

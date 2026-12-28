@@ -422,7 +422,7 @@ track = analyze_video(<span class="s">"lecture.mp4"</span>)
       <div class="ico">⌨️</div>
       <h3>CLI / batch</h3>
       <p>For archives and offline pipelines. Also prices a policy before you spend anything.</p>
-<pre>pip install git+https://github.com/Hariharan-1828/frameroute
+<pre>pip install frameroute
 
 frameroute cost lecture.mp4 --usd-per-call <span class="s">0.005</span>
 frameroute route lecture.mp4 --budget-per-hour <span class="s">240</span></pre>
@@ -527,7 +527,7 @@ saving        : <span class="s">$14.70</span> per hour of video</pre>
   <h2>Start with the audit. The API is next.</h2>
   <div class="honest" style="border-left-color:var(--lav);margin-top:22px">
     <h3 style="color:var(--lav)">Where the product actually is today</h3>
-    <p><strong>Available now:</strong> the open-source router (<span class="mono">pip install git+https://github.com/Hariharan-1828/frameroute</span>), the CLI, and the free Frame Budget Audit — we run it on your footage and send you the number.</p>
+    <p><strong>Available now:</strong> the open-source router (<span class="mono">pip install frameroute</span>), the CLI, and the free Frame Budget Audit — we run it on your footage and send you the number.</p>
     <p style="margin-bottom:0"><strong>Not built yet:</strong> the hosted API, dashboards and self-serve keys shown below. That is the planned shape of the product, and the snippets are illustrative. Join the waitlist and you'll be among the first to get a key — we would rather tell you that than take a signup for something that doesn't exist.</p>
   </div>
   <div class="buy">
@@ -603,7 +603,7 @@ picks = Client(api_key=os.environ[<span class="s">"FR_KEY"</span>]).route(
       <div class="ico">📦</div>
       <h3>Just use it yourself</h3>
       <p>The router is MIT licensed and needs no account, no key and no GPU. If you have the engineering time, this is genuinely the cheapest path and we would rather you took it.</p>
-<pre>pip install git+https://github.com/Hariharan-1828/frameroute
+<pre>pip install frameroute
 frameroute cost your_video.mp4 --usd-per-call <span class="s">0.005</span></pre>
     </div>
 
